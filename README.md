@@ -16,6 +16,9 @@ It transcribes with one of two engines, chosen by `TRANSCRIBER` in `.env`:
   this Mac's GPU. Offline and free, roughly 0.1 s per recording, English only, with filler words dropped but no
   per-app formatting. The model is loaded at startup only when this is selected.
 
+A transcript that ends in "send it" is pasted without the phrase and followed by a Return, to send a message. Set
+`SEND_IT=false` in `.env` to turn that off.
+
 ## Requirements
 
 - An Apple Silicon Mac on macOS 26 or later, with Xcode 26 or later for `swift build`.

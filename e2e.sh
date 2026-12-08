@@ -1,6 +1,7 @@
 #!/bin/bash
 # End to end against the running daemon: speaks a sentence into an M4A, sends it as a signed Index webhook, and checks
-# that the transcript was pasted into a fresh TextEdit document and the clipboard was restored.
+# that the transcript was pasted into a fresh TextEdit document and the clipboard was restored; then that a recording
+# ending in "send it" pastes without the phrase and presses Return.
 # Leaves its evidence in build/e2e/ (request, response, pasted text, result).
 set -eu
 cd "$(dirname "$0")"
@@ -9,8 +10,9 @@ url=${1:-http://localhost:${PORT:-8788}}
 out=build/e2e; rm -rf "$out"; mkdir -p "$out"
 phrase="The quick brown fox jumps over the lazy dog"
 say -o "$out/audio.m4a" --data-format=aac "$phrase"
+say -o "$out/audio-send.m4a" --data-format=aac "$phrase. Send it."
 
-send() { # $1 = test flag (true|false)
+send() { # $1 = test flag (true|false), $2 = recording (default audio.m4a)
   boundary=e2e$RANDOM$RANDOM
   {
     printf -- "--%s\r\nContent-Disposition: form-data; name=\"recordedAt\"\r\n\r\n%s\r\n" "$boundary" "$(date +%s)000"
@@ -18,7 +20,7 @@ send() { # $1 = test flag (true|false)
       printf -- "--%s\r\nContent-Disposition: form-data; name=\"test\"\r\n\r\ntrue\r\n" "$boundary"
     else
       printf -- "--%s\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"r.m4a\"\r\nContent-Type: audio/mp4\r\n\r\n" "$boundary"
-      cat "$out/audio.m4a"; printf "\r\n"
+      cat "$out/${2:-audio.m4a}"; printf "\r\n"
     fi
     printf -- "--%s--\r\n" "$boundary"
   } > "$out/body"
@@ -48,6 +50,20 @@ osascript -e 'tell application "TextEdit" to close front document saving no' >/d
 echo "pasted: $(cat "$out/pasted.txt")"
 grep -qi "lazy dog" "$out/pasted.txt" || fail "TextEdit doesn't contain the phrase"
 [ "$(pbpaste)" = "$sentinel" ] || fail "clipboard not restored (got: $(pbpaste))"
+
+# Ending in "send it": the phrase isn't pasted and Return is pressed (TextEdit shows it as a trailing newline).
+osascript -e 'tell application "TextEdit" to make new document' >/dev/null
+sleep 1
+code=$(send false audio-send.m4a)
+sleep 1
+osascript -e 'tell application "TextEdit" to get text of front document' > "$out/pasted-send.txt"
+last=$(osascript -e 'tell application "TextEdit" to set t to text of front document' -e 'id of last character of t')
+osascript -e 'tell application "TextEdit" to close front document saving no' >/dev/null
+[ "$code" = 200 ] || fail "send it: $code $(cat "$out/response-false.json")"
+echo "pasted (send it): $(cat "$out/pasted-send.txt")"
+grep -qi "lazy dog" "$out/pasted-send.txt" || fail "send it: TextEdit doesn't contain the phrase"
+grep -qi "send it" "$out/pasted-send.txt" && fail "send it: the phrase was pasted"
+[ "$last" = 10 ] || fail "send it: Return wasn't pressed (last character id $last)"
 
 # With the display asleep (as with the lid closed) the recording is discarded: nothing pasted, clipboard untouched.
 pmset displaysleepnow; sleep 3

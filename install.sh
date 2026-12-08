@@ -25,6 +25,7 @@ cat > "$plist" <<PLIST
   <key>EnvironmentVariables</key><dict>
     <key>WEBHOOK_SIGNING_SECRET</key><string>$WEBHOOK_SIGNING_SECRET</string>
     <key>TRANSCRIBER</key><string>${TRANSCRIBER:-aqua}</string>
+    <key>SEND_IT</key><string>${SEND_IT:-true}</string>
     <key>AQUA_API_KEY</key><string>${AQUA_API_KEY:-}</string>
     <key>PORT</key><string>${PORT:-8788}</string>
   </dict>

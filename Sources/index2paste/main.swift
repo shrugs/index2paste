@@ -28,6 +28,8 @@ if !["aqua", "cohere-metal"].contains(transcriber) {
   exit(1)
 }
 let aquaKey = transcriber == "aqua" ? env("AQUA_API_KEY") : ""
+/// Whether a transcript ending in "send it" presses Return after the paste. On unless `SEND_IT=false`.
+let sendIt = ProcessInfo.processInfo.environment["SEND_IT"] != "false"
 /// The cohere-metal model, loaded at startup only when it is the transcriber.
 let cohere: Engine? = transcriber != "cohere-metal" ? nil : {
   do { return try Engine() } catch {
@@ -180,7 +182,12 @@ func handle(_ request: Request) async -> Response {
   do {
     let text = try await dictate(audio, app: app?.localizedName, bundleID: app?.bundleIdentifier)
     print("transcript (\(String(format: "%.1f", Date().timeIntervalSince(started)))s): \(text)")
-    await MainActor.run { paste(text) }
+    // Ending with "send it" presses Return after the paste, without pasting the phrase.
+    let command = !sendIt ? nil : text.range(of: #"[\s,]*\bsend it[\s.!?]*$"#, options: [.regularExpression, .caseInsensitive])
+    await MainActor.run {
+      paste(command.map { String(text[..<$0.lowerBound]) } ?? text)
+      if command != nil { pressReturn() }
+    }
     return Response(status: 200, body: json(["ok": true, "characters": text.count]))
   } catch {
     // 502 makes the Index app retry.
@@ -313,6 +320,16 @@ func awayReason() -> String? {
       for (type, data) in pairs { item.setData(data, forType: type) }
       return item
     })
+  }
+}
+
+/// Presses Return, posted after any ⌘V so the target app handles it once the paste is in.
+@MainActor func pressReturn() {
+  let source = CGEventSource(stateID: .combinedSessionState)
+  for down in [true, false] {
+    let event = CGEvent(keyboardEventSource: source, virtualKey: 36, keyDown: down)  // kVK_Return
+    event?.flags = []
+    event?.post(tap: .cghidEventTap)
   }
 }
 
