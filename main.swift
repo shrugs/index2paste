@@ -153,6 +153,12 @@ func handle(_ request: Request) async -> Response {
     return Response(status: 422, body: json(["error": "no audio field; set the webhook to send the recording"]))
   }
 
+  // Nobody is there to receive the paste; the ring keeps its own list of what it sent.
+  if let away = awayReason() {
+    print("discarded: \(away)")
+    return Response(status: 200, body: json(["ok": true, "discarded": away]))
+  }
+
   let started = Date()
   let app = await MainActor.run { NSWorkspace.shared.frontmostApplication }
   do {
@@ -197,6 +203,15 @@ func dictate(_ audio: Data, app: String?, bundleID: String?) async throws -> Str
 }
 
 // MARK: Paste
+
+/// Why a paste would land nowhere useful: the screen is locked, or the main display is asleep (lid closed without an
+/// external display). A keystroke posted then is held until the Mac wakes. Nil when someone can be typing.
+func awayReason() -> String? {
+  let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+  if session?["CGSSessionScreenIsLocked"] as? Bool == true { return "screen locked" }
+  if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { return "display asleep" }
+  return nil
+}
 
 /// Puts `text` on the clipboard, presses ⌘V, then puts back every item and type that was there before (unless
 /// something else changed the clipboard in the meantime).

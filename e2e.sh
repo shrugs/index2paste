@@ -48,4 +48,13 @@ osascript -e 'tell application "TextEdit" to close front document saving no' >/d
 echo "pasted: $(cat "$out/pasted.txt")"
 grep -qi "lazy dog" "$out/pasted.txt" || fail "TextEdit doesn't contain the phrase"
 [ "$(pbpaste)" = "$sentinel" ] || fail "clipboard not restored (got: $(pbpaste))"
+
+# With the display asleep (as with the lid closed) the recording is discarded: nothing pasted, clipboard untouched.
+pmset displaysleepnow; sleep 3
+code=$(send false)
+caffeinate -u -t 1
+[ "$code" = 200 ] || fail "asleep: $code $(cat "$out/response-false.json")"
+echo "asleep: $(cat "$out/response-false.json")"
+grep -q '"discarded"' "$out/response-false.json" || fail "recording wasn't discarded while the display slept"
+[ "$(pbpaste)" = "$sentinel" ] || fail "clipboard changed while the display slept (got: $(pbpaste))"
 echo "PASS" | tee "$out/result"
