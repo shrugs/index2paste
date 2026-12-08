@@ -4,8 +4,11 @@
 set -eu
 cd "$(dirname "$0")"
 . ./.env
+swift build -c release
 mkdir -p build
-swiftc -O -swift-version 5 main.swift -o build/index2paste
+# cohere-metal's kernels ship in the resource bundle, which has to sit next to the binary.
+rm -rf build/cohere-metal_CohereMetal.bundle
+cp -R .build/release/index2paste .build/release/cohere-metal_CohereMetal.bundle build/
 # An Apple Development identity keeps the Accessibility grant across rebuilds; an ad-hoc signature needs it re-granted
 # after each rebuild.
 identity=$(security find-identity -v -p codesigning | grep -q "Apple Development" && echo "Apple Development" || echo -)
@@ -21,7 +24,8 @@ cat > "$plist" <<PLIST
   <key>ProgramArguments</key><array><string>$PWD/build/index2paste</string></array>
   <key>EnvironmentVariables</key><dict>
     <key>WEBHOOK_SIGNING_SECRET</key><string>$WEBHOOK_SIGNING_SECRET</string>
-    <key>AQUA_API_KEY</key><string>$AQUA_API_KEY</string>
+    <key>TRANSCRIBER</key><string>${TRANSCRIBER:-aqua}</string>
+    <key>AQUA_API_KEY</key><string>${AQUA_API_KEY:-}</string>
     <key>PORT</key><string>${PORT:-8788}</string>
   </dict>
   <key>RunAtLoad</key><true/>

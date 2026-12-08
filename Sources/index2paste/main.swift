@@ -1,8 +1,12 @@
 // index2paste: receives the Index 01 ring's webhook (over Tailscale), transcribes the recording with Aqua's dictation
-// API, and pastes the text into whatever is focused on this Mac, restoring the previous clipboard afterward.
+// API or on this Mac's GPU with cohere-metal, and pastes the text into whatever is focused, restoring the previous
+// clipboard afterward.
 // Index webhook protocol v1:
 // https://github.com/coredevices/mobileapp/blob/main/experimental/src/commonMain/kotlin/coredevices/ring/external/indexwebhook/INDEX_WEBHOOK_API.md
 import AppKit
+import AVFoundation
+// Engine isn't Sendable; it is only ever used on cohereQueue, one transcription at a time.
+@preconcurrency import CohereMetal
 import CryptoKit
 import Foundation
 import Network
@@ -18,7 +22,19 @@ func env(_ name: String) -> String {
 }
 
 let signingSecret = env("WEBHOOK_SIGNING_SECRET")
-let aquaKey = env("AQUA_API_KEY")
+let transcriber = ProcessInfo.processInfo.environment["TRANSCRIBER"] ?? "aqua"
+if !["aqua", "cohere-metal"].contains(transcriber) {
+  print("TRANSCRIBER must be aqua or cohere-metal, not \(transcriber)")
+  exit(1)
+}
+let aquaKey = transcriber == "aqua" ? env("AQUA_API_KEY") : ""
+/// The cohere-metal model, loaded at startup only when it is the transcriber.
+let cohere: Engine? = transcriber != "cohere-metal" ? nil : {
+  do { return try Engine() } catch {
+    print("cohere-metal: \(error) (make the model with cohere-metal's tools/export.py)")
+    exit(1)
+  }
+}()
 let port = NWEndpoint.Port(ProcessInfo.processInfo.environment["PORT"] ?? "8788")!
 
 // MARK: HTTP
@@ -172,12 +188,69 @@ func handle(_ request: Request) async -> Response {
   }
 }
 
+// MARK: Transcription
+
+/// The recording (M4A) → text, by whichever transcriber `TRANSCRIBER` picked.
+func dictate(_ audio: Data, app: String?, bundleID: String?) async throws -> String {
+  guard let cohere else { return try await dictateAqua(audio, app: app, bundleID: bundleID) }
+  let samples = try decode(audio)
+  return try await withCheckedThrowingContinuation { done in
+    cohereQueue.async { done.resume(with: Result { try cohere.transcribe(samples).text }) }
+  }
+}
+
+// MARK: cohere-metal
+
+/// An `Engine` runs one transcription at a time.
+let cohereQueue = DispatchQueue(label: "cohere-metal")
+
+/// Any audio macOS can read → 16 kHz mono float samples, as `Engine.transcribe` takes them.
+func decode(_ audio: Data) throws -> [Float] {
+  let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+  try audio.write(to: url)
+  defer { try? FileManager.default.removeItem(at: url) }
+  let file = try AVAudioFile(forReading: url)
+  let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
+  let converter = AVAudioConverter(from: file.processingFormat, to: target)!
+  let capacity: AVAudioFrameCount = 1 << 16
+  let input = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: capacity)!
+  var samples: [Float] = []
+  var finished = false
+  var readError: Error?
+  while true {
+    let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity)!
+    var error: NSError?
+    let status = converter.convert(to: out, error: &error) { _, inputStatus in
+      // Reading at the end of the file throws, so stop there; any other read error is a real failure.
+      if !finished && file.framePosition < file.length {
+        do { try file.read(into: input, frameCount: capacity) } catch {
+          readError = error
+          finished = true
+        }
+      } else {
+        finished = true
+      }
+      if finished || input.frameLength == 0 {
+        finished = true
+        inputStatus.pointee = .endOfStream
+        return nil
+      }
+      inputStatus.pointee = .haveData
+      return input
+    }
+    if let readError { throw readError }
+    if let error { throw error }
+    samples += UnsafeBufferPointer(start: out.floatChannelData![0], count: Int(out.frameLength))
+    if status == .endOfStream || status == .error { return samples }
+  }
+}
+
 // MARK: Aqua
 
 struct AquaError: Error, CustomStringConvertible { var description: String }
 
 /// Aqua's dictation API: one speaker's audio → cleaned-up, punctuated text, formatted for the focused app.
-func dictate(_ audio: Data, app: String?, bundleID: String?) async throws -> String {
+func dictateAqua(_ audio: Data, app: String?, bundleID: String?) async throws -> String {
   let boundary = UUID().uuidString
   var body = Data()
   func field(_ name: String, _ value: String) {
@@ -251,6 +324,6 @@ if !AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedVal
 
 let listener = try NWListener(using: .tcp, on: port)
 listener.newConnectionHandler = serve
-listener.stateUpdateHandler = { print("listener \($0) on port \(port)") }
+listener.stateUpdateHandler = { print("listener \($0) on port \(port), transcribing with \(transcriber)") }
 listener.start(queue: .global())
 dispatchMain()

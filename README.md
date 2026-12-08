@@ -3,18 +3,37 @@
 Dictate to your Mac from your Pebble Index01.
 
 ```
-Index 01 → Pebble app (phone) → webhook over Tailscale → index2paste (Mac) → Aqua dictation → ⌘V
+Index 01 → Pebble app (phone) → webhook over Tailscale → index2paste (Mac) → Aqua or cohere-metal → ⌘V
 ```
 
-A single-file Swift daemon with no dependencies. It checks the Index webhook's HMAC signature, sends the recording to [Aqua](https://aquavoice.com)'s dictation API (which returns cleaned-up, punctuated text and formats it for the focused app), pastes it with ⌘V, and half a second later puts back whatever was on your clipboard (every item and type, so images and rich text survive too).
+A single-file Swift daemon. It checks the Index webhook's HMAC signature, transcribes the recording, pastes it with ⌘V, and half a second later puts back whatever was on your clipboard (every item and type, so images and rich text survive too).
+
+It transcribes with one of two engines, chosen by `TRANSCRIBER` in `.env`:
+
+- `aqua` (default): [Aqua](https://aquavoice.com)'s dictation API, which returns cleaned-up, punctuated text formatted
+  for the focused app.
+- `cohere-metal`: [cohere-metal](https://github.com/BradleyFarquharson/cohere-metal), Cohere Transcribe 2.0 Nano on
+  this Mac's GPU. Offline and free, roughly 0.1 s per recording, English only, with filler words dropped but no
+  per-app formatting. The model is loaded at startup only when this is selected.
 
 ## Requirements
 
-- macOS with the Xcode command line tools (`xcode-select --install`) for `swiftc`.
+- An Apple Silicon Mac on macOS 26 or later, with Xcode 26 or later for `swift build`.
 - [Tailscale](https://tailscale.com) on the Mac and the phone. The Pebble app sends the webhook from the phone, so the
   Mac only has to be reachable on your tailnet, not the internet.
-- An Aqua API key with the `dictation` scope from https://app.aquavoice.com/api-dashboard. The API is billed separately
+- For `aqua`, an Aqua API key with the `dictation` scope from https://app.aquavoice.com/api-dashboard. The API is billed separately
   from an Aqua subscription, at $0.49 per hour of audio (a few minutes a day costs pennies).
+
+- For `cohere-metal`, its model in `~/.cache/cohere-metal/nano`, made once with cohere-metal's export script (downloads
+  about 0.9 GB). After `swift build`, the script is already in `.build/checkouts/cohere-metal`, at the version
+  `Package.resolved` pins, so there's no need to clone it. It needs Python 3.12 or later; the pinned PyTorch has no
+  build for older versions.
+
+  ```sh
+  cd .build/checkouts/cohere-metal
+  uv venv -p 3.12 .venv && uv pip install -p .venv/bin/python -r tools/requirements.txt
+  .venv/bin/python tools/export.py
+  ```
 
 ## Setup
 
@@ -30,14 +49,14 @@ A single-file Swift daemon with no dependencies. It checks the Index webhook's H
    signing secret, turn on sending the recording, and send a test event.
 
 Logs go to `~/Library/Logs/index2paste.log`. A 401 means the secret doesn't match or the phone's clock is more than
-five minutes off. A 502 means Aqua failed, and the Index app retries.
+five minutes off. A 502 means transcription failed, and the Index app retries.
 
 The Index app holds one webhook at a time, so this takes over from any other webhook you had configured.
 
 ## Using a different transcription provider
 
-Transcription is one function, `dictate` in `main.swift`: it takes the M4A bytes and returns text. Replace its body to
-use another provider, for example any OpenAI-compatible `/v1/audio/transcriptions` endpoint (OpenAI, Groq, OpenRouter,
+Transcription goes through one function, `dictate` in `Sources/index2paste/main.swift`: it takes the M4A bytes and
+returns text. Add a branch there to use another provider, for example any OpenAI-compatible `/v1/audio/transcriptions` endpoint (OpenAI, Groq, OpenRouter,
 Aqua's own `avalon-2` transcription model) or a local Whisper. Put the key in `.env` and pass it through in
 `install.sh`'s plist.
 
