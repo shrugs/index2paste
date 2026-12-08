@@ -1,15 +1,12 @@
 # index2paste
 
-Hold the [Index 01](https://repebble.com) ring, talk, and the words are typed into whatever app is focused on your Mac.
+Dictate to your Mac from your Pebble Index01.
 
 ```
 Index 01 → Pebble app (phone) → webhook over Tailscale → index2paste (Mac) → Aqua dictation → ⌘V
 ```
 
-A single-file Swift daemon with no dependencies. It checks the Index webhook's HMAC signature, sends the recording
-to [Aqua](https://aquavoice.com)'s dictation API (which returns cleaned-up, punctuated text and formats it for the
-focused app), pastes it with ⌘V, and half a second later puts back whatever was on your clipboard (every item and type,
-so images and rich text survive too).
+A single-file Swift daemon with no dependencies. It checks the Index webhook's HMAC signature, sends the recording to [Aqua](https://aquavoice.com)'s dictation API (which returns cleaned-up, punctuated text and formats it for the focused app), pastes it with ⌘V, and half a second later puts back whatever was on your clipboard (every item and type, so images and rich text survive too).
 
 ## Requirements
 
