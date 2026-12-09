@@ -27,21 +27,14 @@ A transcript that ends in "send it" is pasted without the phrase and followed by
 - For `aqua`, an Aqua API key with the `dictation` scope from https://app.aquavoice.com/api-dashboard. The API is billed separately
   from an Aqua subscription, at $0.49 per hour of audio (a few minutes a day costs pennies).
 
-- For `cohere-metal`, its model in `~/.cache/cohere-metal/nano`, made once with cohere-metal's export script (downloads
-  about 0.9 GB). After `swift build`, the script is already in `.build/checkouts/cohere-metal`, at the version
-  `Package.resolved` pins, so there's no need to clone it. It needs Python 3.12 or later; the pinned PyTorch has no
-  build for older versions.
+- For `cohere-metal`, its 8-bit model in `~/.cache/cohere-metal/nano-q8q4` (462 MB), made once with cohere-metal's
+  export script (downloads about 0.9 GB), and `COHERE_METAL_DIR` in `.env` pointing at it. After `swift build`, the
+  script is already in `.build/checkouts/cohere-metal`, at the version `Package.resolved` pins, so there's no need to
+  clone it. It needs Python 3.12 or later; the pinned PyTorch has no build for older versions.
 
   ```sh
   cd .build/checkouts/cohere-metal
   uv venv -p 3.12 .venv && uv pip install -p .venv/bin/python -r tools/requirements.txt
-  .venv/bin/python tools/export.py
-  ```
-
-  Or make the 8-bit model instead (462 MB, half the GPU memory, the same transcripts and speed), and point
-  `COHERE_METAL_DIR` in `.env` at it:
-
-  ```sh
   .venv/bin/python tools/export.py --encoder-quant q8 --decoder-quant q4 --out ~/.cache/cohere-metal/nano-q8q4
   ```
 
