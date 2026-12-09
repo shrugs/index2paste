@@ -38,6 +38,13 @@ A transcript that ends in "send it" is pasted without the phrase and followed by
   .venv/bin/python tools/export.py
   ```
 
+  Or make the 8-bit model instead (462 MB, half the GPU memory, the same transcripts and speed), and point
+  `COHERE_METAL_DIR` in `.env` at it:
+
+  ```sh
+  .venv/bin/python tools/export.py --encoder-quant q8 --decoder-quant q4 --out ~/.cache/cohere-metal/nano-q8q4
+  ```
+
 ## Setup
 
 1. `cp .env.example .env` and fill it in. Generate the signing secret with `openssl rand -hex 32`, or reuse the one
