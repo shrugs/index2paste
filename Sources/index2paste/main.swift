@@ -4,7 +4,6 @@
 // Index webhook protocol v1:
 // https://github.com/coredevices/mobileapp/blob/main/experimental/src/commonMain/kotlin/coredevices/ring/external/indexwebhook/INDEX_WEBHOOK_API.md
 import AppKit
-import AVFoundation
 // Engine isn't Sendable; it is only ever used on cohereQueue, one transcription at a time.
 @preconcurrency import CohereMetal
 import CryptoKit
@@ -211,45 +210,12 @@ func dictate(_ audio: Data, app: String?, bundleID: String?) async throws -> Str
 /// An `Engine` runs one transcription at a time.
 let cohereQueue = DispatchQueue(label: "cohere-metal")
 
-/// Any audio macOS can read → 16 kHz mono float samples, as `Engine.transcribe` takes them.
+/// The recording (M4A) → 16 kHz mono float samples, as `Engine.transcribe` takes them.
 func decode(_ audio: Data) throws -> [Float] {
   let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
   try audio.write(to: url)
   defer { try? FileManager.default.removeItem(at: url) }
-  let file = try AVAudioFile(forReading: url)
-  let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
-  let converter = AVAudioConverter(from: file.processingFormat, to: target)!
-  let capacity: AVAudioFrameCount = 1 << 16
-  let input = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: capacity)!
-  var samples: [Float] = []
-  var finished = false
-  var readError: Error?
-  while true {
-    let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity)!
-    var error: NSError?
-    let status = converter.convert(to: out, error: &error) { _, inputStatus in
-      // Reading at the end of the file throws, so stop there; any other read error is a real failure.
-      if !finished && file.framePosition < file.length {
-        do { try file.read(into: input, frameCount: capacity) } catch {
-          readError = error
-          finished = true
-        }
-      } else {
-        finished = true
-      }
-      if finished || input.frameLength == 0 {
-        finished = true
-        inputStatus.pointee = .endOfStream
-        return nil
-      }
-      inputStatus.pointee = .haveData
-      return input
-    }
-    if let readError { throw readError }
-    if let error { throw error }
-    samples += UnsafeBufferPointer(start: out.floatChannelData![0], count: Int(out.frameLength))
-    if status == .endOfStream || status == .error { return samples }
-  }
+  return try AudioLoader.load16kMono(url: url)
 }
 
 // MARK: Aqua
