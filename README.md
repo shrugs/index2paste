@@ -28,9 +28,9 @@ A transcript that ends in "send it" is pasted without the phrase and followed by
   from an Aqua subscription, at $0.49 per hour of audio (a few minutes a day costs pennies).
 
 - For `cohere-metal`, its 8-bit model in `~/.cache/cohere-metal/nano-q8q4` (462 MB), made once with cohere-metal's
-  export script (downloads about 0.9 GB), and `COHERE_METAL_DIR` in `.env` pointing at it. After `swift build`, the
-  script is already in `.build/checkouts/cohere-metal`, at the version `Package.resolved` pins, so there's no need to
-  clone it. It needs Python 3.12 or later; the pinned PyTorch has no build for older versions.
+  export script (downloads about 0.9 GB). `COHERE_METAL_DIR` in `.env` picks a different model folder. After
+  `swift build`, the script is already in `.build/checkouts/cohere-metal`, at the version `Package.resolved` pins, so
+  there's no need to clone it. It needs Python 3.12 or later; the pinned PyTorch has no build for older versions.
 
   ```sh
   cd .build/checkouts/cohere-metal

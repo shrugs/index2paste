@@ -29,9 +29,12 @@ if !["aqua", "cohere-metal"].contains(transcriber) {
 let aquaKey = transcriber == "aqua" ? env("AQUA_API_KEY") : ""
 /// Whether a transcript ending in "send it" presses Return after the paste. On unless `SEND_IT=false`.
 let sendIt = ProcessInfo.processInfo.environment["SEND_IT"] != "false"
+/// cohere-metal's model folder: `COHERE_METAL_DIR`, or the 8-bit model's folder.
+let cohereFolder = ProcessInfo.processInfo.environment["COHERE_METAL_DIR"].flatMap { $0.isEmpty ? nil : $0 }
+  ?? NSHomeDirectory() + "/.cache/cohere-metal/nano-q8q4"
 /// The cohere-metal model, loaded at startup only when it is the transcriber.
 let cohere: Engine? = transcriber != "cohere-metal" ? nil : {
-  do { return try Engine() } catch {
+  do { return try Engine(folder: URL(fileURLWithPath: cohereFolder, isDirectory: true)) } catch {
     print("cohere-metal: \(error) (make the model with cohere-metal's tools/export.py)")
     exit(1)
   }
